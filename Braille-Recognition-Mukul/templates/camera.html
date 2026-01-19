@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Braille & Alphabet Conversion</title>
+
+<style>
+  body {
+    font-family: Arial, sans-serif;
+    background: #f4f6f8;
+    display: flex;
+    justify-content: center;
+    margin-top: 20px;
+  }
+
+  .page {
+    width: 540px;
+    background: #fff;
+    padding: 15px;
+    border-radius: 8px;
+    box-shadow: 0 0 10px rgba(0,0,0,0.1);
+  }
+
+  h2 {
+    text-align: center;
+  }
+
+  .camera-container {
+    position: relative;
+    width: 500px;
+    height: 375px;
+    margin: auto;
+    border: 2px solid #333;
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  video, canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 500px;
+    height: 375px;
+  }
+
+  canvas {
+    z-index: 2;
+  }
+
+  .result-box {
+    margin-top: 15px;
+    padding: 12px;
+    border: 2px solid #333;
+    border-radius: 4px;
+    background: #f9f9f9;
+    font-size: 16px;
+  }
+
+  .label {
+    font-weight: bold;
+    margin-top: 8px;
+  }
+
+  .value {
+    font-size: 22px;
+    color: #006400;
+    margin-top: 4px;
+    word-break: break-word;
+  }
+</style>
+</head>
+
+<body>
+
+<div class="page">
+  <h2>Live Braille & Alphabet Converter</h2>
+
+  <!-- CAMERA + OVERLAY -->
+  <div class="camera-container">
+    <video id="video" autoplay muted></video>
+    <canvas id="overlay"></canvas>
+  </div>
+
+  <!-- RESULTS -->
+  <div class="result-box">
+    <div class="label">Braille → Alphabet</div>
+    <div id="brailleToAlphabet" class="value">Waiting...</div>
+
+    <div class="label">Alphabet → Braille</div>
+    <div id="alphabetToBraille" class="value">Waiting...</div>
+  </div>
+</div>
+
+<script>
+const video = document.getElementById("video");
+const canvas = document.getElementById("overlay");
+const ctx = canvas.getContext("2d");
+
+/* Open Camera */
+navigator.mediaDevices.getUserMedia({ video: true })
+.then(stream => {
+  video.srcObject = stream;
+  video.onloadedmetadata = () => {
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    startDetection();
+  };
+})
+.catch(err => alert("Camera error: " + err));
+
+/* Capture frame once and reuse */
+function captureFrame(callback) {
+  const c = document.createElement("canvas");
+  c.width = video.videoWidth;
+  c.height = video.videoHeight;
+  c.getContext("2d").drawImage(video, 0, 0);
+  c.toBlob(blob => callback(blob), "image/jpeg");
+}
+
+/* Detection loop */
+function startDetection() {
+  setInterval(() => {
+    if (!video.videoWidth) return;
+
+    captureFrame(blob => {
+      const formData = new FormData();
+      formData.append("image", blob);
+
+      /* 1️⃣ Braille → Alphabet */
+      fetch("/detect_braille", {
+        method: "POST",
+        body: formData
+      })
+      .then(res => res.json())
+      .then(data => {
+        document.getElementById("brailleToAlphabet").textContent =
+          data.alphabet || "None";
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        const img = new Image();
+        img.onload = () => ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        img.src = "data:image/jpeg;base64," + data.image;
+      });
+
+      /* 2️⃣ Alphabet → Braille */
+      fetch("/detect_alphabet_to_braille", {
+        method: "POST",
+        body: formData
+      })
+      .then(res => res.json())
+      .then(data => {
+        document.getElementById("alphabetToBraille").textContent =
+          data.english_to_braille || "None";
+      });
+
+    });
+
+  }, 1000); // safe interval
+}
+</script>
+
+</body>
+</html>

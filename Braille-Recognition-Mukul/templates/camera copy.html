@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Real-Time Braille Detection</title>
+
+<style>
+  body {
+    font-family: Arial, sans-serif;
+    background: #f4f6f8;
+    display: flex;
+    justify-content: center;
+    margin-top: 20px;
+  }
+
+  .page {
+    width: 520px;
+    background: #ffffff;
+    padding: 15px;
+    border-radius: 8px;
+    box-shadow: 0 0 10px rgba(0,0,0,0.1);
+  }
+
+  h2 {
+    text-align: center;
+  }
+
+  /* Camera container */
+  .camera-container {
+    position: relative;
+    width: 500px;
+    height: 375px; /* IMPORTANT */
+    margin: auto;
+    border: 2px solid #333;
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  video, canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 500px;
+    height: 375px;
+  }
+
+  canvas {
+    z-index: 2;
+  }
+
+  /* Result box */
+  .result-box {
+    margin-top: 20px;
+    padding: 12px;
+    border: 2px solid #333;
+    border-radius: 4px;
+    font-size: 18px;
+    background: #f9f9f9;
+  }
+
+  .label {
+    font-weight: bold;
+    margin-bottom: 5px;
+  }
+
+  .braille-text {
+    font-size: 22px;
+    color: #006400;
+  }
+</style>
+</head>
+
+<body>
+
+<div class="page">
+  <h2>Show Braille to Camera</h2>
+
+  <!-- CAMERA + OVERLAY -->
+  <div class="camera-container">
+    <video id="video" autoplay muted></video>
+    <canvas id="overlay"></canvas>
+  </div>
+
+  <!-- TEXT RESULT -->
+  <div class="result-box">
+    <div class="label">Detected Braille:</div>
+    <div id="result" class="braille-text">Waiting...</div>
+  </div>
+</div>
+
+<script>
+const video = document.getElementById("video");
+const canvas = document.getElementById("overlay");
+const ctx = canvas.getContext("2d");
+const resultText = document.getElementById("result");
+const container = document.querySelector(".camera-container");
+
+/* Open Camera */
+navigator.mediaDevices.getUserMedia({ video: true })
+.then(stream => {
+  video.srcObject = stream;
+  video.onloadedmetadata = () => {
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    container.style.height = video.videoHeight + "px";
+    startDetection();
+  };
+})
+.catch(err => alert("Camera error: " + err));
+
+/* Real-time detection loop */
+function startDetection() {
+  setInterval(() => {
+    if (video.videoWidth === 0) return;
+
+    const captureCanvas = document.createElement("canvas");
+    captureCanvas.width = video.videoWidth;
+    captureCanvas.height = video.videoHeight;
+    captureCanvas
+      .getContext("2d")
+      .drawImage(video, 0, 0);
+
+    captureCanvas.toBlob(blob => {
+      const formData = new FormData();
+      formData.append("image", blob);
+
+      fetch("/detect_braille", {
+        method: "POST",
+        body: formData
+      })
+      .then(res => res.json())
+      .then(data => {
+        /* Clear previous overlay */
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        /* Draw annotated image */
+        const img = new Image();
+        img.onload = () => {
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        };
+        img.src = "data:image/jpeg;base64," + data.image;
+
+        /* Update text result */
+        resultText.textContent = data.braille || "No Braille detected";
+      })
+      .catch(() => {
+        resultText.textContent = "Detecting...";
+      });
+
+    }, "image/jpeg");
+  }, 700);   // detection interval
+}
+</script>
+
+</body>
+</html>
